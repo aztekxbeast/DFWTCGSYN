@@ -1817,55 +1817,56 @@ async def on_message(message):
 
     # Track pings in all channels except server-announcements, get-roles, and general-chat (max 1 ping per message)
     if message.channel.id not in (ANNOUNCEMENTS_CHANNEL_ID, GETROLES_CHANNEL_ID) and message.channel.name != "general-chat":
-        store_mentions = extract_store_from_text(message)
-        if store_mentions:
-            mention = store_mentions[0]
-            counts, reject = validate_ping(
-                message,
-                mention["store"],
-                mention.get("has_store_role", False),
-                mention.get("has_other_tag", False),
-            )
-            # Official rule: Trainers (non-Hunters) must include a photo in #open-hunting.
-            # Hunters may text-report there without a photo.
-            if counts and message.channel.name == "open-hunting":
-                hunter_role = message.guild.get_role(POKEMON_HUNTER_ROLE_ID) if message.guild else None
-                is_hunter = bool(hunter_role and hunter_role in message.author.roles)
-                if not is_hunter and not message.attachments:
-                    counts, reject = False, "no_photo"
-            loc = extract_location_from_text(message.content)
-            pw = ping_weight_for_channel(getattr(message.channel, "name", None))
-            await log_ping(
-                user_id, channel_id, mention["store"], mention["role_type"],
-                message.content[:500], loc, message.id,
-                channel_name=getattr(message.channel, "name", None),
-                has_photo=bool(message.attachments),
-                counts_for_grant=counts,
-                reject_reason=reject,
-                ping_weight=pw,
-            )
-            if counts:
-                await check_grant_access(user_id, message.guild)
+        ch_name = getattr(message.channel, "name", "") or ""
+        half_channels = [c.lower() for c in CONFIG.get("half_ping_channels", [])]
+        is_half_channel = ch_name.lower() in half_channels
+
+        if is_half_channel and message.attachments:
+            # Half-ping channels: photo + text = 0.5 ping (no store mention needed)
+            body = _strip_mentions_for_body(message.content)
+            if body and len(body) >= 2:
+                pw = ping_weight_for_channel(ch_name)
+                await log_ping(
+                    user_id, channel_id, "photo_post", "photo",
+                    message.content[:500], None, message.id,
+                    channel_name=ch_name,
+                    has_photo=True,
+                    counts_for_grant=True,
+                    reject_reason=None,
+                    ping_weight=pw,
+                )
+                if pw > 0:
+                    await check_grant_access(user_id, message.guild)
         else:
-            # Half-ping channels (success/pulls-and-hits): photo + text = 0.5 ping
-            # even without a store mention — users just post "look what I got!" + photo
-            half_channels = [c.lower() for c in CONFIG.get("half_ping_channels", [])]
-            ch_name = getattr(message.channel, "name", "") or ""
-            if message.attachments and ch_name.lower() in half_channels:
-                body = _strip_mentions_for_body(message.content)
-                if body and len(body) >= 2:
-                    pw = ping_weight_for_channel(ch_name)
-                    await log_ping(
-                        user_id, channel_id, "photo_post", "photo",
-                        message.content[:500], None, message.id,
-                        channel_name=ch_name,
-                        has_photo=True,
-                        counts_for_grant=True,
-                        reject_reason=None,
-                        ping_weight=pw,
-                    )
-                    if pw > 0:
-                        await check_grant_access(user_id, message.guild)
+            store_mentions = extract_store_from_text(message)
+            if store_mentions:
+                mention = store_mentions[0]
+                counts, reject = validate_ping(
+                    message,
+                    mention["store"],
+                    mention.get("has_store_role", False),
+                    mention.get("has_other_tag", False),
+                )
+                # Official rule: Trainers (non-Hunters) must include a photo in #open-hunting.
+                # Hunters may text-report there without a photo.
+                if counts and message.channel.name == "open-hunting":
+                    hunter_role = message.guild.get_role(POKEMON_HUNTER_ROLE_ID) if message.guild else None
+                    is_hunter = bool(hunter_role and hunter_role in message.author.roles)
+                    if not is_hunter and not message.attachments:
+                        counts, reject = False, "no_photo"
+                loc = extract_location_from_text(message.content)
+                pw = ping_weight_for_channel(getattr(message.channel, "name", None))
+                await log_ping(
+                    user_id, channel_id, mention["store"], mention["role_type"],
+                    message.content[:500], loc, message.id,
+                    channel_name=getattr(message.channel, "name", None),
+                    has_photo=bool(message.attachments),
+                    counts_for_grant=counts,
+                    reject_reason=reject,
+                    ping_weight=pw,
+                )
+                if counts:
+                    await check_grant_access(user_id, message.guild)
 
     # Track media (attachments) only in media channels
     media_channels = CONFIG.get("media_channels", [])
