@@ -61,7 +61,7 @@ scan_in_progress = False
 # ─── Database ────────────────────────────────────────────────────────────────
 
 async def init_db():
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.executescript("""
             CREATE TABLE IF NOT EXISTS pings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -275,14 +275,14 @@ async def init_db():
 
 
 async def get_setting(key):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT value FROM settings WHERE key = ?", (key,))
         row = await cursor.fetchone()
         return row[0] if row else CONFIG.get(key)
 
 
 async def set_setting(key, value):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
             (key, str(value))
@@ -328,7 +328,7 @@ def fmt_local(ts, fmt="%m/%d %I:%M %p"):
 
 
 async def record_hunter_role_earned(user_id, reason="threshold"):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute(
             "INSERT OR REPLACE INTO hunter_role_earned (user_id, earned_at, grant_reason) VALUES (?, ?, ?)",
             (user_id, now_iso(), reason)
@@ -338,7 +338,7 @@ async def record_hunter_role_earned(user_id, reason="threshold"):
 
 async def log_role_grant(user_id, action, reason=None, source=None, actor_id=None, ping_count=None):
     """Permanent grant/revoke audit: who got Hunter, why, and from which path."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute(
             "INSERT INTO role_grant_log (user_id, action, reason, source, actor_id, ping_count, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (user_id, action, reason, source, actor_id, ping_count, now_iso())
@@ -348,7 +348,7 @@ async def log_role_grant(user_id, action, reason=None, source=None, actor_id=Non
 
 async def log_admin_action(actor_id, action, target_id=None, detail=None):
     """Audit trail for admin/mod commands (!addping, !whitelist, etc.)."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute(
             "INSERT INTO admin_actions (actor_id, action, target_id, detail, timestamp) VALUES (?, ?, ?, ?, ?)",
             (actor_id, action, target_id, detail, now_iso())
@@ -359,7 +359,7 @@ async def log_admin_action(actor_id, action, target_id=None, detail=None):
 async def upsert_user_activity(user_id):
     """Record a member's latest comment/reaction for inactivity scans."""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             await db.execute(
                 "INSERT INTO user_activity (user_id, last_seen) VALUES (?, ?) "
                 "ON CONFLICT(user_id) DO UPDATE SET last_seen = excluded.last_seen",
@@ -382,7 +382,7 @@ async def is_kick_protected(member):
     """True if this member can never be kicked by !removeinactives."""
     if is_name_kick_exempt(member):
         return True
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT 1 FROM kick_whitelist WHERE user_id = ?", (member.id,))
         return await cursor.fetchone() is not None
 
@@ -656,7 +656,7 @@ async def _repost_with_watermark_locked(message):
     # grab the ping info first so the photo archive entry has it.
     ping_info = None
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute(
                 "SELECT store, mention_type, counts_for_grant FROM pings WHERE message_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
                 (message.id, message.author.id),
@@ -711,7 +711,7 @@ async def log_photo_repost(message, repost, ping_info):
         counts = int(ping_info[2] or 0)
 
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             await db.execute(
                 "INSERT INTO photo_log (user_id, user_name, channel_id, channel_name, "
                 "original_message_id, repost_message_id, content, attachments, "
@@ -990,7 +990,7 @@ def get_announcement_channel(guild):
 
 async def count_in_window(table, user_id, window_days, only_counted=False):
     cutoff = days_ago_iso(window_days)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if table == "pings":
             sql = f"SELECT COALESCE(SUM(ping_weight), 0) FROM {table} WHERE user_id = ? AND timestamp >= ?"
             if only_counted:
@@ -1003,7 +1003,7 @@ async def count_in_window(table, user_id, window_days, only_counted=False):
 
 
 async def count_total(table, user_id, only_counted=False):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if table == "pings":
             sql = f"SELECT COALESCE(SUM(ping_weight), 0) FROM {table} WHERE user_id = ?"
             if only_counted:
@@ -1435,7 +1435,7 @@ import hashlib
 async def log_ping(user_id, channel_id, store, mention_type, content=None, location=None, message_id=None,
                    channel_name=None, has_photo=False, counts_for_grant=True, reject_reason=None, added_by=None,
                    ping_weight=1.0):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if message_id:
             cursor = await db.execute(
                 "SELECT id FROM pings WHERE message_id = ? AND user_id = ?", (message_id, user_id)
@@ -1462,7 +1462,7 @@ async def log_media(user_id, channel_id, attachment=None):
         except Exception:
             pass
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if img_hash:
             # Check if this exact image hash was already logged by this user (or any user) in recent history
             cursor = await db.execute(
@@ -1489,7 +1489,7 @@ async def log_chat(user_id, channel_id, content=""):
     if len(clean_content) < 15:
         return False
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         # Anti-Spam: Check if user sent the EXACT same message content in the last 24 hours
         cutoff = days_ago_iso(1)
         cursor = await db.execute(
@@ -1553,7 +1553,7 @@ async def check_access(user_id, guild):
         return
 
     if hunter_role in member.roles:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute(
                 "SELECT user_id FROM whitelist WHERE user_id = ?", (user_id,)
             )
@@ -1563,7 +1563,7 @@ async def check_access(user_id, guild):
         # Don't revoke until user has had the role for the full maintenance window.
         # If there's no record (role granted outside the bot, e.g. MEE6/manual), treat the
         # user as newly earned so they always get the full grace period before removal.
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute(
                 "SELECT earned_at FROM hunter_role_earned WHERE user_id = ?", (user_id,)
             )
@@ -1962,7 +1962,7 @@ async def on_raw_reaction_add(payload):
         return
 
     # Check if this message contained a recorded ping in SQLite
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT id, user_id FROM pings WHERE channel_id = ? AND timestamp LIKE ?",
             (channel.id, f"{message.created_at.strftime('%Y-%m-%d')}%")
@@ -2017,7 +2017,7 @@ async def daily_maintenance():
     if not guild:
         return
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT DISTINCT user_id FROM pings")
         rows = await cursor.fetchall()
         for (user_id,) in rows:
@@ -2068,7 +2068,7 @@ async def pingleaderboard_cmd(ctx):
     limit = int(await get_setting("ping_leaderboard_size"))
     required = int(await get_setting("pings_to_gain"))
     hunter_role = ctx.guild.get_role(POKEMON_HUNTER_ROLE_ID)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         lb_start = await get_setting("leaderboard_start")
         cursor = await db.execute(
             "SELECT user_id, COALESCE(SUM(ping_weight), 0) as cnt FROM pings WHERE timestamp >= ? GROUP BY user_id ORDER BY cnt DESC LIMIT ?",
@@ -2245,7 +2245,7 @@ async def helpme_cmd(ctx):
 @commands.has_role(ADMIN_ROLE_ID)
 async def whitelist_cmd(ctx, action: str = None, target: str = None):
     if action == "view":
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute("SELECT user_id, added_by, timestamp FROM whitelist ORDER BY timestamp DESC")
             rows = await cursor.fetchall()
         if not rows:
@@ -2302,7 +2302,7 @@ async def whitelist_cmd(ctx, action: str = None, target: str = None):
         await ctx.send("❌ Could not find that user in this server.")
         return
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if action == "add":
             await db.execute(
                 "INSERT OR REPLACE INTO whitelist (user_id, added_by, timestamp) VALUES (?, ?, ?)",
@@ -2335,7 +2335,7 @@ async def resetpings_cmd(ctx, member: discord.Member = None):
     if not member:
         await ctx.send("Usage: `!resetpings @user`")
         return
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute("DELETE FROM pings WHERE user_id = ?", (member.id,))
         await db.commit()
     await ctx.send(f"✅ All pings cleared for {member.mention}.")
@@ -2355,7 +2355,7 @@ async def resetallpings_cmd(ctx):
         await confirm_msg.edit(content="❌ Reset cancelled (timed out).")
         return
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute("DELETE FROM pings")
         await db.commit()
     await ctx.send("✅ All ping history has been cleared.")
@@ -2404,7 +2404,7 @@ async def confirmleaderboard_cmd(ctx):
 @bot.command(name="settings")
 @commands.has_role(ADMIN_ROLE_ID)
 async def settings_cmd(ctx):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT key, value FROM settings ORDER BY key")
         rows = await cursor.fetchall()
 
@@ -2438,7 +2438,7 @@ async def sync_cmd(ctx):
     await rescore_pings_for_official_rules()
     guild = ctx.guild
     count = 0
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT DISTINCT user_id FROM pings")
         rows = await cursor.fetchall()
         for (user_id,) in rows:
@@ -2453,7 +2453,7 @@ async def rescore_pings_for_official_rules():
     """Re-apply current ping rules to existing rows (counts_for_grant + reject_reason)."""
     ROLE_MENTION = re.compile(r'<@&\d+>')
     updated = 0
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT id, message_content, store, has_photo, channel_name FROM pings"
         )
@@ -2507,7 +2507,7 @@ async def syncdry_cmd(ctx):
 
     would_grant, would_revoke, would_keep, watch = [], [], [], []
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT DISTINCT user_id FROM pings")
         ping_users = [r[0] for r in await cursor.fetchall()]
         cursor = await db.execute("SELECT user_id FROM whitelist")
@@ -2657,7 +2657,7 @@ async def pingreport_cmd(ctx, target: str = None, limit: int = 15):
     required = int(await get_setting("pings_to_gain"))
     maintain_req = int(await get_setting("pings_to_maintain"))
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT COUNT(*) FROM pings WHERE user_id = ?", (target.id,)
         )
@@ -2799,7 +2799,7 @@ async def photolog_cmd(ctx, target: discord.Member = None, days: int = 30):
         params.append(target.id)
     sql += " ORDER BY timestamp DESC LIMIT 25"
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(sql, params)
         rows = await cursor.fetchall()
 
@@ -2828,7 +2828,7 @@ async def photoreport_cmd(ctx, target: discord.Member, limit: int = 25):
     """Full photo post history for one user — for investigating pings.
     Usage: !photoreport @user [limit]"""
     limit = max(1, min(limit or 25, 25))
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT COUNT(*), COALESCE(SUM(counts_for_grant), 0) FROM photo_log WHERE user_id = ?",
             (target.id,),
@@ -2892,7 +2892,7 @@ async def stats_cmd(ctx, target: discord.Member = None):
     hunter_role = ctx.guild.get_role(POKEMON_HUNTER_ROLE_ID)
     has_hunter = hunter_role in target.roles if hunter_role else False
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT store, COUNT(*) as cnt FROM pings WHERE user_id = ? GROUP BY store ORDER BY cnt DESC LIMIT 10",
             (target.id,)
@@ -2941,7 +2941,7 @@ async def allstats_cmd(ctx):
 
     await ctx.send("🔄 Gathering stats...")
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT user_id, COALESCE(SUM(ping_weight), 0) as cnt FROM pings GROUP BY user_id ORDER BY cnt DESC"
         )
@@ -3544,7 +3544,7 @@ async def predict_cmd(ctx, *args):
 
     DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         for s in stores_to_check:
             if location:
                 terms = location_search_terms(location)
@@ -3798,7 +3798,7 @@ async def restockhistory_cmd(ctx, *args):
     # ~15 dates anyway, so recent rows are all that matter.
     ROW_LIMIT = 400
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         for s in stores_to_check:
             if location:
                 terms = location_search_terms(location)
@@ -3989,7 +3989,7 @@ async def kickwhitelist_cmd(ctx, action: str = None, target: str = None):
     Usage: !kickwhitelist add @user | !kickwhitelist remove @user | !kickwhitelist list
     dfwpokeman is permanently exempt (built in — unavailable)."""
     if action in ("list", "show", None):
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute(
                 "SELECT user_id, added_by, timestamp FROM kick_whitelist ORDER BY timestamp DESC"
             )
@@ -4027,7 +4027,7 @@ async def kickwhitelist_cmd(ctx, action: str = None, target: str = None):
         await ctx.send(f"❌ Could not find member **{target}**.")
         return
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         if action == "add":
             await db.execute(
                 "INSERT OR REPLACE INTO kick_whitelist (user_id, added_by, timestamp) VALUES (?, ?, ?)",
@@ -4060,7 +4060,7 @@ async def inactivesearch_cmd(ctx, days: int = None):
 
     await ctx.send(f"🔄 Scanning for members with no activity since {cutoff_dt.strftime('%m/%d/%Y')}...")
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT user_id, last_seen FROM user_activity")
         last_seen_map = {row[0]: row[1] for row in await cursor.fetchall()}
         cursor = await db.execute("SELECT user_id FROM kick_whitelist")
@@ -4095,7 +4095,7 @@ async def inactivesearch_cmd(ctx, days: int = None):
     # Most inactive first: never-active entries before oldest last_seen
     results.sort(key=lambda r: (r[1] is not None, r[1] or ""))
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute("DELETE FROM inactive_scan")
         await db.executemany(
             "INSERT OR REPLACE INTO inactive_scan (user_id, last_seen, inactive_days, scanned_at) VALUES (?, ?, ?, ?)",
@@ -4152,7 +4152,7 @@ async def removeinactives_cmd(ctx, *, args: str = ""):
            !removeinactives except @user @user ..."""
     guild = ctx.guild
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT user_id, last_seen, inactive_days, scanned_at FROM inactive_scan ORDER BY inactive_days DESC"
         )
@@ -4295,7 +4295,7 @@ async def removehunter_cmd(ctx, member: discord.Member = None, *, reason: str = 
         await ctx.send(f"ℹ️ {member.mention} does not have **Pokemon Hunter**.")
         return
     # Protect whitelist unless admin explicitly removes
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT 1 FROM whitelist WHERE user_id = ?", (member.id,))
         is_wl = await cursor.fetchone() is not None
     if is_wl and not any(r.id == ADMIN_ROLE_ID for r in ctx.author.roles):
@@ -4485,7 +4485,7 @@ async def addping_cmd(ctx, member: discord.Member = None, count: int = None):
         return
 
     now = now_iso()
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         for _ in range(count):
             await db.execute(
                 "INSERT INTO pings (user_id, channel_id, store, mention_type, timestamp, message_content, location, message_id, channel_name, has_photo, counts_for_grant, reject_reason, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -4509,7 +4509,7 @@ async def fixlocations_cmd(ctx):
     """Re-extract location data for all existing pings without deleting anything."""
     await ctx.send("🔄 Fixing locations for existing pings...")
     updated = 0
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT id, message_content FROM pings")
         rows = await cursor.fetchall()
         for (ping_id, content) in rows:
@@ -4551,7 +4551,7 @@ async def fixlinks_cmd(ctx, days: int = 14):
     cutoff = days_ago_iso(days)
 
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             cursor = await db.execute(
                 "SELECT id, user_id, channel_id, timestamp, message_content FROM pings WHERE message_id IS NULL AND timestamp >= ? ORDER BY timestamp DESC",
                 (cutoff,)
@@ -4618,7 +4618,7 @@ async def fixlinks_cmd(ctx, days: int = 14):
 
                     if matched_ping:
                         ping_id = matched_ping[0]
-                        async with aiosqlite.connect(DB_PATH) as db:
+                        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
                             await db.execute(
                                 "UPDATE pings SET message_id = ? WHERE id = ?",
                                 (msg.id, ping_id)
@@ -4658,7 +4658,7 @@ async def backfill_cmd(ctx):
     scan_in_progress = True
 
     # Clean up pings from server-announcements
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT id, channel_id FROM pings"
         )
@@ -4673,10 +4673,10 @@ async def backfill_cmd(ctx):
     if removed > 0:
         await ctx.send(f"🗑️ Removed {removed} pings from server-announcements.")
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("DELETE FROM pings WHERE channel_id IN (?, ?)", (ANNOUNCEMENTS_CHANNEL_ID, GETROLES_CHANNEL_ID))
         await db.commit()
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute("SELECT id, message_content FROM pings WHERE message_content IS NOT NULL AND message_content != ''")
         all_pings = await cursor.fetchall()
         cleared = 0
@@ -4693,7 +4693,7 @@ async def backfill_cmd(ctx):
     updated = 0
     scanned = 0
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         cursor = await db.execute(
             "SELECT id, user_id, channel_id, store, timestamp FROM pings WHERE message_content IS NULL OR message_content = '' OR message_content = 'None' OR message_id IS NULL"
         )
@@ -4744,7 +4744,7 @@ async def backfill_cmd(ctx):
                         continue
                     ts_diff = abs((msg.created_at - dt).total_seconds())
                     if ts_diff < 120:
-                        async with aiosqlite.connect(DB_PATH) as db:
+                        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
                             await db.execute(
                                 "UPDATE pings SET message_content = ?, message_id = ? WHERE id = ?",
                                 (msg.content[:500], msg.id, ping_id)
@@ -4801,7 +4801,7 @@ async def deepbackfill_cmd(ctx, days: int = 7):
     total_skipped = 0
     progress_msg = await ctx.send(f"📡 Deep backfilling last {days} days across {len(scan_channels)} channels...")
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         for channel_name in scan_channels:
             channel = discord.utils.get(ctx.guild.text_channels, name=channel_name)
             if not channel:
@@ -4943,6 +4943,7 @@ async def deepbackfill_cmd(ctx, days: int = 7):
                         (message.author.id, message.channel.id, store, mention_type, message.created_at.isoformat(), message.content[:500], loc, message.id)
                     )
                     added += 1
+                await db.commit()  # release DB lock after each message
 
             total_added += added
             total_skipped += skipped
