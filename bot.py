@@ -839,6 +839,39 @@ async def reassert_rules_roles_later(user_id: int, delay: int):
         print(f"Recheck: repaired missing roles for {member} ({member.id})")
 
 
+@tasks.loop(seconds=60)
+async def connection_watchdog():
+    """Monitor Discord gateway health. Force restart if the connection is stale.
+
+    If the gateway WebSocket dies (e.g. network blip), discord.py may fail to
+    reconnect and the bot goes silent while the process stays alive. This
+    watchdog detects that state and exits so Fly auto-restarts the machine."""
+    try:
+        if bot.is_closed():
+            print("[watchdog] Bot client is closed — forcing restart")
+            os._exit(1)
+
+        ws = getattr(bot, "ws", None)
+        if ws is not None and getattr(ws, "closed", False):
+            print("[watchdog] Gateway WebSocket is closed — forcing restart")
+            os._exit(1)
+
+        latency = bot.latency
+        if latency == float("inf"):
+            print("[watchdog] Latency is infinite (no heartbeat ACK) — forcing restart")
+            os._exit(1)
+        if isinstance(latency, (int, float)) and latency > 120:
+            print(f"[watchdog] Latency {latency:.0f}s too high (stale connection) — forcing restart")
+            os._exit(1)
+    except Exception as e:
+        print(f"[watchdog] Error: {e}")
+
+
+@connection_watchdog.before_loop
+async def before_connection_watchdog():
+    await bot.wait_until_ready()
+
+
 @tasks.loop(minutes=10)
 async def role_sweep():
     """Safety net: give Trainer + Hunting Noob to members who passed the rules gate
@@ -1649,6 +1682,10 @@ async def on_ready():
     # Safety net: repairs any recent member missing Trainer/Hunting Noob
     if not role_sweep.is_running():
         role_sweep.start()
+
+    # Watchdog: auto-restarts if the Discord gateway connection goes stale
+    if not connection_watchdog.is_running():
+        connection_watchdog.start()
 
     # Bind to the official rules message so check-mark → Hunting Noob works
     if bot.guilds:
