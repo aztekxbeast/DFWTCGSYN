@@ -131,6 +131,12 @@ Photos posted in tracked channels are automatically reposted by the bot with
 - Quality policy: standard phone photos (up to ~13MP, e.g. 4032×3024) keep full resolution (JPEG quality 95); larger camera modes are scaled down to fit the server's 256MB memory
 - Requires `Pillow` (listed in `requirements.txt`)
 
+### Half-Ping Channels
+
+`#success` and `#pulls-and-hits💥🔥` posts count as **0.5 pings** (half a full ping).
+A photo + some words is all that's needed — **no store role mention required**.
+These channels are configured via `half_ping_channels` in `config.json`.
+
 ### Categories Tracked
 
 | Category | Ping Tracking | Chat Tracking |
@@ -317,6 +323,13 @@ Not a Discord developer? The wizard walks you through every click. Advanced user
 - **Database:** SQLite (auto-created, stored on Fly.io volume)
 - **Hosting:** Fly.io (auto-deployed from GitHub)
 - **Desktop GUI:** CustomTkinter + macOS Keychain (`gui/`, `PokeHunt.app`)
+
+## Reliability
+
+- **Connection watchdog** (`connection_watchdog`): checks every 60 seconds that the Discord gateway is alive. If the WebSocket is closed, latency exceeds 120s, or the client is shut down, the bot force-restarts (Fly auto-starts the machine). This prevents silent outages from stale gateway connections.
+- **Startup access sync** (`_startup_access_sync`): on every boot, grants Hunter to any qualifying member (10 weighted pings OR 50 chats) who was missed by the live checks.
+- **Ping recovery migration** (`init_db`): rebuilds missing ping records from `photo_log` on startup — idempotent and safe to run repeatedly.
+- **Database busy timeout**: all 51 SQLite connections use `timeout=30` to prevent `database is locked` errors during concurrent writes.
 
 ---
 
